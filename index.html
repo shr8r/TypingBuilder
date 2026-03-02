@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>LEGO Pyramid Typing Game</title>
+
+<style>
+body{
+  font-family: Arial, sans-serif;
+  text-align:center;
+  background:#f4f4f4;
+  margin:0;
+}
+
+#topBar{
+  display:flex;
+  justify-content:space-around;
+  background:#222;
+  color:white;
+  padding:15px;
+  font-size:20px;
+}
+
+#pyramid{
+  display:flex;
+  flex-direction:column-reverse;
+  align-items:center;
+  justify-content:center;
+  margin-top:40px;
+  min-height:420px;
+}
+
+.row{
+  display:flex;
+  margin:8px 0;
+}
+
+.block{
+  width:70px;
+  height:70px;
+  margin:4px;
+  border-radius:8px;
+  position:relative;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  font-size:28px;
+  font-weight:bold;
+  color:white;
+  border:2px solid #333;
+  background:#999;
+  transition:0.2s;
+}
+
+/* LEGO studs */
+.block::before{
+  content:"";
+  position:absolute;
+  top:-8px;
+  left:8px;
+  right:8px;
+  height:10px;
+  background:rgba(255,255,255,0.5);
+  border-radius:5px;
+}
+
+.glow{
+  box-shadow:0 0 20px 6px gold;
+}
+
+.flying{
+  animation: flyAway 0.7s forwards;
+}
+
+@keyframes flyAway{
+  to{
+    transform: translateY(-200px) rotate(360deg);
+    opacity:0;
+  }
+}
+
+#message{
+  font-size:32px;
+  margin-top:20px;
+  font-weight:bold;
+}
+
+#finalScreen{
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,0.8);
+  display:none;
+  justify-content:center;
+  align-items:center;
+}
+
+.final-card{
+  background:white;
+  padding:40px;
+  border-radius:20px;
+  text-align:center;
+}
+
+.final-card h1{
+  font-size:48px;
+}
+
+button{
+  padding:10px 20px;
+  font-size:18px;
+  border-radius:10px;
+  border:none;
+  background:#4CAF50;
+  color:white;
+  cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+
+<div id="topBar">
+  <div>Level: <span id="level">1</span>/4</div>
+  <div>Time: <span id="timer">0</span>s</div>
+  <div>Incorrect: <span id="incorrect">0</span></div>
+</div>
+
+<div id="pyramid"></div>
+<div id="message"></div>
+
+<div id="finalScreen">
+  <div class="final-card">
+    <h1>You Win! 🎉</h1>
+    <p id="finalTime"></p>
+    <p id="finalMistakes"></p>
+    <p id="finalAccuracy"></p>
+    <button onclick="location.reload()">Play Again</button>
+  </div>
+</div>
+
+<script>
+const pyramid = document.getElementById("pyramid");
+const levelDisplay = document.getElementById("level");
+const incorrectDisplay = document.getElementById("incorrect");
+const message = document.getElementById("message");
+
+let level = 1;
+let incorrectCount = 0;
+let totalCorrect = 0;
+let timer = 0;
+let timerStarted = false;
+let timerInterval;
+
+let currentSet = [];
+let rowIndex = 0;
+let letterIndex = 0;
+let state = "build";
+
+const colors = ["#e74c3c","#3498db","#27ae60","#f1c40f","#9b59b6","#e67e22"];
+let lastColor = "";
+
+/* WORD BANK */
+const wordsByLength = {
+5:["quiet","quick","relax","zebra","often","water","money","rails","tough","mixer","world"],
+4:["bear","fish","wait","dive","give","quit","more","cake","time","goat","real","very","zips"],
+3:["buy","red","pin","zap","toy","van","mid","pod","hut","cup","leg","fox"],
+2:["by","to","an","us","be","on","we","is","he","of"],
+1:["a","i"]
+};
+
+function randomWord(len){
+  const list = wordsByLength[len];
+  return list[Math.floor(Math.random()*list.length)];
+}
+
+function getNewColor(){
+  let color;
+  do{
+    color = colors[Math.floor(Math.random()*colors.length)];
+  }while(color === lastColor);
+  lastColor = color;
+  return color;
+}
+
+function buildLevel(){
+  pyramid.innerHTML="";
+  message.textContent="";
+  rowIndex=0;
+  letterIndex=0;
+  state="build";
+
+  currentSet=[
+    randomWord(5),
+    randomWord(4),
+    randomWord(3),
+    randomWord(2),
+    randomWord(1)
+  ];
+
+  currentSet.forEach((word,r)=>{
+    const row=document.createElement("div");
+    row.className="row";
+
+    word.split("").forEach((l,i)=>{
+      const block=document.createElement("div");
+      block.className="block";
+      block.textContent=l;
+      block.dataset.row=r;
+      block.dataset.index=i;
+      row.appendChild(block);
+    });
+
+    pyramid.appendChild(row);
+  });
+
+  highlight();
+}
+
+function highlight(){
+  document.querySelectorAll(".block").forEach(b=>b.classList.remove("glow"));
+  const block=document.querySelector(
+    `.block[data-row='${rowIndex}'][data-index='${letterIndex}']`
+  );
+  if(block) block.classList.add("glow");
+}
+
+function startTimer(){
+  if(timerStarted) return;
+  timerStarted=true;
+  timerInterval=setInterval(()=>{
+    timer++;
+    document.getElementById("timer").textContent=timer;
+  },1000);
+}
+
+/* Quiet mistake sound */
+let audioCtx;
+function wrongSound(){
+  if(!audioCtx)
+    audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+  const osc=audioCtx.createOscillator();
+  const gain=audioCtx.createGain();
+  osc.type="sine";
+  osc.frequency.value=180;
+  gain.gain.value=0.05;
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime+0.12);
+}
+
+document.addEventListener("keydown", e=>{
+  if(!/[a-z]/i.test(e.key)) return;
+  const key=e.key.toLowerCase();
+  if(!timerStarted) startTimer();
+
+  const word=currentSet[rowIndex];
+  const correctLetter=word[letterIndex];
+
+  if(key===correctLetter){
+
+    const block=document.querySelector(
+      `.block[data-row='${rowIndex}'][data-index='${letterIndex}']`
+    );
+
+    if(state==="build"){
+      block.style.background=getNewColor();
+    } else {
+      block.classList.add("flying");
+    }
+
+    totalCorrect++;
+    letterIndex++;
+
+    if(letterIndex>=word.length){
+
+      if(state==="build"){
+        rowIndex++;
+        letterIndex=0;
+
+        if(rowIndex>=currentSet.length){
+          state="destroy";
+          rowIndex=currentSet.length-1;
+          letterIndex=0;
+        }
+
+      } else {
+        rowIndex--;
+        letterIndex=0;
+
+        if(rowIndex<0){
+          levelComplete();
+          return;
+        }
+      }
+    }
+
+  } else {
+    incorrectCount++;
+    incorrectDisplay.textContent=incorrectCount;
+    wrongSound();
+  }
+
+  highlight();
+});
+
+function levelComplete(){
+  message.textContent="Level "+level+" Complete!";
+  level++;
+  if(level>4){
+    gameComplete();
+  } else {
+    levelDisplay.textContent=level;
+    setTimeout(buildLevel,1500);
+  }
+}
+
+function gameComplete(){
+  clearInterval(timerInterval);
+  document.getElementById("finalScreen").style.display="flex";
+  document.getElementById("finalTime").textContent="Total Time: "+timer+"s";
+  document.getElementById("finalMistakes").textContent="Incorrect Letters: "+incorrectCount;
+  const total=totalCorrect+incorrectCount;
+  const acc=Math.round((totalCorrect/total)*100);
+  document.getElementById("finalAccuracy").textContent="Accuracy: "+acc+"%";
+}
+
+buildLevel();
+</script>
+
+</body>
+</html>
